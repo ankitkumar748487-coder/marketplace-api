@@ -32,8 +32,8 @@ model User {
   orders          Order[]
   bookings        Booking[]
   housePlans      HousePlan[]
-  logs            InfrastructureLog[]
-}
+  logs            InfrastructureLog[] 
+  {}
 
 model Role {
   id    Int        @id @default(autoincrement())
