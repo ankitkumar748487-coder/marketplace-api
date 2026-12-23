@@ -1,0 +1,227 @@
+// Prisma 6 schema (PostgreSQL)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName       { CUSTOMER SELLER SERVICE_PROVIDER ROOM_OWNER ADMIN }
+enum VerifyStatus   { PENDING VERIFIED REJECTED }
+enum OrderStatus    { PENDING CONFIRMED SHIPPED DELIVERED CANCELLED }
+enum BookingStatus  { PENDING CONFIRMED COMPLETED CANCELLED }
+enum PaymentStatus  { CREATED CAPTURED FAILED REFUNDED }
+enum DiscountType   { PERCENT FLAT }
+enum LogLevel       { INFO WARN ERROR }
+
+model User {
+  id              String   @id @default(uuid())
+  phone           String   @unique
+  email           String?  @unique
+  name            String
+  passwordHash    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  roles           UserRole[]
+  providerProfile ServiceProviderProfile?
+  rooms           Room[]
+  products        Product[]
+  orders          Order[]
+  bookings        Booking[]
+  housePlans      HousePlan[]
+  logs            InfrastructureLog[]
+}
+
+model Role {
+  id    Int        @id @default(autoincrement())
+  name  RoleName   @unique
+  users UserRole[]
+}
+
+model UserRole {
+  userId String
+  roleId Int
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+}
+
+model ServiceProviderProfile {
+  id          String       @id @default(uuid())
+  userId      String       @unique
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    String
+  bio         String?
+  experience  Int?
+  city        String
+  latitude    Float?
+  longitude   Float?
+  status      VerifyStatus @default(PENDING)
+  rate        Decimal      @default(0) @db.Decimal(12, 2) // per day
+  bookings    Booking[]
+
+  @@index([city, category])
+}
+
+model Room {
+  id          String    @id @default(uuid())
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id])
+  title       String
+  description String?
+  rent        Decimal   @db.Decimal(12, 2)
+  address     String
+  city        String
+  latitude    Float
+  longitude   Float
+  images      String[]
+  isAvailable Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  bookings    Booking[]
+
+  @@index([city, isAvailable, rent])
+}
+
+model Product {
+  id          String      @id @default(uuid())
+  sellerId    String
+  seller      User        @relation(fields: [sellerId], references: [id])
+  name        String
+  category    String
+  unit        String      // bag, kg, piece, cubic ft
+  price       Decimal     @db.Decimal(12, 2)
+  stock       Int         @default(0)
+  images      String[]
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  orderItems  OrderItem[]
+
+  @@index([category, isActive])
+  @@index([sellerId])
+}
+
+model Order {
+  id        String      @id @default(uuid())
+  buyerId   String
+  buyer     User        @relation(fields: [buyerId], references: [id])
+  status    OrderStatus @default(PENDING)
+  subtotal  Decimal     @db.Decimal(12, 2)
+  discount  Decimal     @default(0) @db.Decimal(12, 2)
+  total     Decimal     @db.Decimal(12, 2)
+  address   String
+  couponId  String?
+  coupon    Coupon?     @relation(fields: [couponId], references: [id])
+  createdAt DateTime    @default(now())
+  items     OrderItem[]
+  payments  Payment[]
+
+  @@index([buyerId, createdAt])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2) // price at time of purchase
+}
+
+// Set exactly one of roomId / providerId (enforce in API or SQL CHECK)
+model Booking {
+  id         String                  @id @default(uuid())
+  customerId String
+  customer   User                    @relation(fields: [customerId], references: [id])
+  roomId     String?
+  room       Room?                   @relation(fields: [roomId], references: [id])
+  providerId String?
+  provider   ServiceProviderProfile? @relation(fields: [providerId], references: [id])
+  startAt    DateTime
+  endAt      DateTime?
+  status     BookingStatus           @default(PENDING)
+  amount     Decimal                 @db.Decimal(12, 2)
+  couponId   String?
+  coupon     Coupon?                 @relation(fields: [couponId], references: [id])
+  createdAt  DateTime                @default(now())
+  payments   Payment[]
+
+  @@index([customerId])
+  @@index([roomId, startAt])
+  @@index([providerId, startAt])
+}
+
+// Set exactly one of orderId / bookingId
+model Payment {
+  id                String        @id @default(uuid())
+  orderId           String?
+  order             Order?        @relation(fields: [orderId], references: [id])
+  bookingId         String?
+  booking           Booking?      @relation(fields: [bookingId], references: [id])
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  amount            Decimal       @db.Decimal(12, 2)
+  status            PaymentStatus @default(CREATED)
+  createdAt         DateTime      @default(now())
+}
+
+model HousePlan {
+  id          String       @id @default(uuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  title       String
+  plotAreaSqft Float
+  floors      Int          @default(1)
+  fileUrl     String?
+  createdAt   DateTime     @default(now())
+  estimations Estimation[]
+}
+
+model Estimation {
+  id          String    @id @default(uuid())
+  housePlanId String
+  housePlan   HousePlan @relation(fields: [housePlanId], references: [id], onDelete: Cascade)
+  inputs      Json
+  breakdown   Json      // material, quantity, rate, cost
+  totalCost   Decimal   @db.Decimal(14, 2)
+  createdAt   DateTime  @default(now())
+}
+
+model Coupon {
+  id        String       @id @default(uuid())
+  code      String       @unique
+  type      DiscountType
+  value     Decimal      @db.Decimal(12, 2)
+  minAmount Decimal?     @db.Decimal(12, 2)
+  maxUses   Int?
+  usedCount Int          @default(0)
+  expiresAt DateTime?
+  isActive  Boolean      @default(true)
+  orders    Order[]
+  bookings  Booking[]
+}
+
+model InfrastructureLog {
+  id        String   @id @default(uuid())
+  level     LogLevel
+  service   String
+  message   String
+  meta      Json?
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([level, createdAt])
+}
+
+model Otp {
+  phone     String   @id
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now())
+}

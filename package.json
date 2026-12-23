@@ -1,0 +1,14 @@
+{
+  "name": "marketplace-api",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.js",
+    "start": "node src/server.js",
+    "postinstall": "prisma generate",
+    "seed": "node --env-file=.env prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6", "prisma": "^6", "express": "^5", "zod": "^3",
+    "jsonwebtoken": "^9", "cors": "^2", "helmet": "^8", "express-rate-limit": "^7"
+  }
+}
